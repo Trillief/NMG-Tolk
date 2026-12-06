@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NMG Tolk</title>
+<meta name="description" content="Spreek Nederlands en zie het in gebaren (Nederlands met Gebaren).">
+<meta name="theme-color" content="#1f6feb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="signbank.js"></script>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70;
+    --line: #e3e1dc; --accent: #1f6feb; --accent-ink: #fff; --warn: #b45309; --ok: #15803d; --rec: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --panel: #1f1f22; --ink: #ececee; --muted: #9a9aa2; --line: #2e2e33; --accent: #4c8dff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  nav button { background: none; border: 0; padding: 8px 14px; font: inherit; color: var(--muted); cursor: pointer; border-radius: 8px; }
+  nav button.active { color: var(--ink); background: var(--bg); font-weight: 600; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+  .hidden { display: none !important; }
+  .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .stage { aspect-ratio: 4/3; background: #0e0e10; border-radius: 12px; display: grid; place-items: center; overflow: hidden; position: relative; }
+  .stage video, .stage img { width: 100%; height: 100%; object-fit: contain; }
+  .stage .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .22s linear; background: #0e0e10; }
+  .stage .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: #0e0e10; transition: opacity .18s; z-index: 1; }
+  .stage .overlay.off { opacity: 0; pointer-events: none; }
+  .stage .caption, .stage .tag { z-index: 2; }
+  .stage [hidden] { display: none; }
+  .stage .letter { font-size: 160px; font-weight: 700; color: #fff; }
+  .stage .placeholder { color: #8a8a90; text-align: center; padding: 20px; }
+  .stage .caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; font-size: 22px; font-weight: 600; }
+  .stage .tag { position: absolute; top: 10px; left: 10px; font-size: 12px; background: rgba(255,255,255,.15); color: #fff; padding: 3px 8px; border-radius: 99px; }
+  .controls { display: flex; gap: 12px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+  .mic { width: 72px; height: 72px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); cursor: pointer; display: grid; place-items: center; flex: none; }
+  .mic.listening { background: var(--rec); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(220,38,38,.5)} 70%{box-shadow:0 0 0 16px rgba(220,38,38,0)} 100%{box-shadow:0 0 0 0 rgba(220,38,38,0)} }
+  .mic svg { width: 30px; height: 30px; }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 9px 14px; border-radius: 9px; font: inherit; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.danger { color: var(--rec); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=url] { font: inherit; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .transcript { min-height: 60px; font-size: 20px; margin: 0 0 6px; }
+  .interim { color: var(--muted); }
+  .tokens { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tok { padding: 3px 10px; border-radius: 99px; font-size: 14px; border: 1px solid var(--line); }
+  .tok.found { border-color: var(--ok); color: var(--ok); }
+  .tok.spell { border-color: var(--warn); color: var(--warn); }
+  .tok.skip { color: var(--muted); text-decoration: line-through; }
+  .tok.now { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .muted { color: var(--muted); font-size: 14px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  label.opt { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 6px 0; }
+  .missing a { color: var(--accent); }
+  .missing li { margin: 4px 0; }
+  .lib-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+  .lib-item { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .lib-item .thumb { aspect-ratio: 4/3; background: #0e0e10; display: grid; place-items: center; }
+  .lib-item .thumb video, .lib-item .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .lib-item .meta { padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .lib-item .meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rec-stage { aspect-ratio: 4/3; background: #0e0e10; border-radius: 12px; overflow: hidden; position: relative; }
+  .rec-stage video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .countdown { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; color: #fff; font-weight: 700; text-shadow: 0 2px 20px rgba(0,0,0,.6); }
+  .recdot { position: absolute; top: 12px; right: 12px; background: var(--rec); color: #fff; font-size: 13px; padding: 3px 10px; border-radius: 99px; }
+  .notice { padding: 10px 14px; border-radius: 10px; background: rgba(180,83,9,.1); color: var(--warn); font-size: 14px; margin-bottom: 16px; }
+  .speed { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+  nav button.install { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  nav button[hidden] { display: none; }
+  @media (max-width: 600px) {
+    header { padding: 10px 12px; flex-wrap: wrap; gap: 6px; padding-top: max(10px, env(safe-area-inset-top)); }
+    header h1 { font-size: 16px; }
+    nav { display: flex; flex-wrap: wrap; gap: 2px; }
+    nav button { padding: 6px 10px; font-size: 14px; }
+    main { padding: 12px; }
+    .card { padding: 14px; }
+    .grid { gap: 12px; }
+    .transcript { font-size: 17px; }
+    .stage .caption { font-size: 18px; }
+  }
+  .tok.pick { cursor: pointer; }
+  .tok.pick:hover { background: rgba(21,128,61,.1); }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 10; padding: 20px; }
+  .modal-box { background: var(--panel); border-radius: 14px; padding: 20px; width: min(820px, 100%); max-height: 90vh; overflow: auto; }
+  .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .opt-card { border: 2px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); padding: 0 0 8px; cursor: pointer; text-align: left; font: inherit; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+  .opt-card.sel { border-color: var(--accent); }
+  .opt-card video { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: #0e0e10; }
+  .opt-card b, .opt-card span { padding: 0 10px; }
+  .opt-card span { font-size: 13px; color: var(--muted); }
+  .stage .tag { max-width: calc(100% - 20px); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🤟 NMG Tolk</h1>
+  <nav>
+    <button data-view="tolk" class="active">Tolk</button>
+    <button data-view="bibliotheek">Gebarenbibliotheek</button>
+    <button data-view="info">Uitleg</button>
+    <button id="installBtn" class="install" hidden>⬇ Installeer app</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ TOLK ============ -->
+  <section id="view-tolk">
+    <div id="noSpeech" class="notice hidden">Spraakherkenning wordt niet ondersteund in deze browser. Gebruik Chrome of Edge, of typ je zin hieronder.</div>
+    <div class="grid">
+      <div class="card">
+        <div class="stage" id="stage">
+          <video class="layer" id="vA" muted playsinline crossorigin="anonymous" preload="auto"></video>
+          <video class="layer" id="vB" muted playsinline crossorigin="anonymous" preload="auto"></video>
+          <div class="overlay" id="overlay"><div class="placeholder">Druk op de microfoon en spreek.<br>De gebaren verschijnen hier.</div></div>
+          <div class="caption" id="cap" hidden></div>
+          <div class="tag" id="tag" hidden></div>
+        </div>
+        <div class="controls">
+          <button class="mic" id="micBtn" title="Start / stop luisteren" aria-label="Start of stop luisteren">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+          </button>
+          <div style="flex:1; min-width:200px">
+            <div class="row">
+              <input type="text" id="textIn" placeholder="…of typ een zin en druk op Enter">
+              <button class="btn primary" id="playText">Toon</button>
+            </div>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn" id="replayBtn" disabled>↻ Herhaal</button>
+          <button class="btn" id="stopBtn">■ Stop</button>
+          <div class="speed">Snelheid
+            <input type="range" id="speed" min="0.5" max="2" step="0.25" value="1.25">
+            <span id="speedVal">1.25×</span>
+          </div>
+        </div>
+        <p class="muted" style="margin:14px 0 0; font-size:12px">Gebarenvideo’s: <a href="https://signbank.cls.ru.nl/datasets/NGT" target="_blank" rel="noopener">NGT Signbank</a>, Radboud Universiteit &amp; Universiteit van Amsterdam — licentie CC BY 4.0.</p>
+      </div>
+
+      <div class="card">
+        <h2>Wat er gezegd is</h2>
+        <p class="transcript"><span id="final"></span> <span id="interim" class="interim"></span></p>
+        <div class="tokens" id="tokens"></div>
+        <p class="muted" style="margin:8px 0 0">Klik op een groen woord om een ander gebaar te kiezen.</p>
+        <p class="muted" id="sbStatus" style="color:var(--warn)"></p>
+        <hr>
+        <h2>Instellingen</h2>
+        <label class="opt"><input type="checkbox" id="optSB" checked> Gebaren opzoeken in NGT Signbank</label>
+        <label class="opt"><input type="checkbox" id="optSkip" checked> Lidwoorden en kleine woorden overslaan (de, het, een…)</label>
+        <label class="opt"><input type="checkbox" id="optSpell" checked> Onbekende woorden vingerspellen</label>
+        <label class="opt"><input type="checkbox" id="optAuto" checked> Direct tonen na elke uitgesproken zin</label>
+        <hr>
+        <h2>Nog geen gebaar voor</h2>
+        <p class="muted" id="missingEmpty">Nog niets — alle woorden zijn gevonden.</p>
+        <ul class="missing" id="missing"></ul>
+      </div>
+    </div>
+  </section>
+
+  <div id="chooser" class="modal hidden">
+    <div class="modal-box">
+      <div class="row" style="justify-content:space-between; margin-bottom:12px">
+        <h2 id="chooserTitle" style="margin:0"></h2>
+        <button class="btn" id="chooserClose">Sluiten</button>
+      </div>
+      <p class="muted" style="margin-top:0">Kies welk gebaar de tolk voortaan voor dit woord gebruikt. <a id="chooserSource" target="_blank" rel="noopener">Bekijk in Signbank</a></p>
+      <div class="opt-grid" id="chooserList"></div>
+    </div>
+  </div>
+
+  <!-- ============ BIBLIOTHEEK ============ -->
+  <section id="view-bibliotheek" class="hidden">
+    <div class="grid">
+      <div class="card">
+        <h2>Gebaar toevoegen</h2>
+        <div class="row" style="margin-bottom:12px">
+          <input type="text" id="newWord" placeholder="Woord of zinsdeel, bijv. ‘goedemorgen’ of ‘dank je wel’">
+        </div>
+        <div class="rec-stage" id="recStage">
+          <video id="camVideo" autoplay muted playsinline></video>
+          <div class="countdown hidden" id="countdown"></div>
+          <div class="recdot hidden" id="recDot">● opname</div>
+        </div>
+        <div class="controls">
+          <button class="btn" id="camBtn">📷 Camera aan</button>
+          <button class="btn primary" id="recBtn" disabled>● Opnemen</button>
+          <label class="btn" style="display:inline-block">📁 Bestand kiezen
+            <input type="file" id="fileIn" accept="video/*,image/*" class="hidden">
+          </label>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <input type="url" id="urlIn" placeholder="…of plak een link naar een video/afbeelding (.mp4, .webm, .gif, .png)">
+          <button class="btn" id="urlBtn">Toevoegen</button>
+        </div>
+        <p class="muted" style="margin-top:12px">Tip: neem ook de letters van het handalfabet op als <b>#a</b>, <b>#b</b>, … dan worden onbekende woorden met jouw eigen vingerspelling getoond.</p>
+      </div>
+      <div class="card">
+        <h2>Back-up</h2>
+        <p class="muted">Alles wordt alleen in deze browser bewaard. Exporteer om je bibliotheek te bewaren of te delen met een ander apparaat.</p>
+        <div class="controls">
+          <button class="btn" id="exportBtn">⬇ Exporteren</button>
+          <label class="btn" style="display:inline-block">⬆ Importeren
+            <input type="file" id="importIn" accept="application/json,.json" class="hidden">
+          </label>
+        </div>
+        <hr>
+        <input type="text" id="libSearch" placeholder="Zoek in bibliotheek…">
+        <p class="muted" id="libCount" style="margin-top:8px"></p>
+      </div>
+    </div>
+    <div class="lib-list" id="libList"></div>
+  </section>
+
+  <!-- ============ INFO ============ -->
+  <section id="view-info" class="hidden">
+    <div class="card" style="max-width:760px">
+      <h2>Hoe werkt het?</h2>
+      <p><b>Nederlands met Gebaren (NMG)</b> volgt de Nederlandse zinsvolgorde: je spreekt en ondersteunt de belangrijkste woorden met gebaren. Deze app doet hetzelfde:</p>
+      <ol>
+        <li>Je spreekt (of typt) een zin. De browser zet je spraak om in tekst.</li>
+        <li>De zin wordt opgesplitst in woorden. Eerst wordt gezocht naar zinsdelen (bijv. “dank je wel”), dan naar losse woorden. Woordvormen zoals meervoud of verkleinwoord worden zo nodig teruggebracht naar het grondwoord.</li>
+        <li>Voor elk woord wordt het gebaar afgespeeld, in de Nederlandse zinsvolgorde. Ontbreekt een gebaar, dan wordt het woord gespeld.</li>
+      </ol>
+      <h2 style="margin-top:20px">Waar komen de gebaren vandaan?</h2>
+      <p>NmG gebruikt de gebaren uit de Nederlandse Gebarentaal, in de volgorde van het gesproken Nederlands. De gebaren komen uit:</p>
+      <ul>
+        <li><b><a href="https://signbank.cls.ru.nl/datasets/NGT" target="_blank" rel="noopener">NGT Signbank</a></b> (Radboud Universiteit &amp; Universiteit van Amsterdam): ruim 6.700 gebarenvideo’s, vrij te gebruiken onder licentie CC BY 4.0. Heeft een woord meerdere gebaren (bijv. regionale varianten), klik dan op het woord om je voorkeur te kiezen.</li>
+        <li><b>Je eigen bibliotheek</b>: gebaren die je zelf opneemt of toevoegt. Die gaan altijd vóór Signbank — handig voor gebaren die bij jullie anders gemaakt worden, of die in Signbank ontbreken.</li>
+      </ul>
+      <p>Wil je een gebaar vergelijken met het <a href="https://ow.gebarencentrum.nl/" target="_blank" rel="noopener">online Gebarenwoordenboek</a> van het Nederlands Gebarencentrum? Die video’s mogen niet zonder hun toestemming in een andere app gebruikt worden, maar je kunt ze daar wel zelf opzoeken.</p>
+      <p class="muted">Let op: dit is een hulpmiddel, geen vervanging van een gecertificeerde tolk.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ================= Opslag (IndexedDB) ================= */
+const DB_NAME = 'nmg-tolk', STORE = 'signs';
+let db;
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'word' });
+    r.onsuccess = () => { db = r.result; res(); };
+    r.onerror = () => rej(r.error);
+  });
+}
+function tx(mode) { return db.transaction(STORE, mode).objectStore(STORE); }
+const dbPut = item => new Promise((res, rej) => { const r = tx('readwrite').put(item); r.onsuccess = res; r.onerror = () => rej(r.error); });
+const dbDel = word => new Promise(res => { tx('readwrite').delete(word).onsuccess = res; });
+const dbAll = () => new Promise(res => { const r = tx('readonly').getAll(); r.onsuccess = () => res(r.result); });
+
+/* In-memory index: word -> {word, kind:'video'|'image', blob?, url?} */
+let lib = new Map();
+const urlCache = new Map();
+function srcOf(item) {
+  if (item.url) return item.url;
+  if (!urlCache.has(item.word)) urlCache.set(item.word, URL.createObjectURL(item.blob));
+  return urlCache.get(item.word);
+}
+async function reloadLib() {
+  urlCache.forEach(u => URL.revokeObjectURL(u)); urlCache.clear();
+  lib = new Map((await dbAll()).map(i => [i.word, i]));
+  renderLib();
+}
+
+/* ================= Tekst → gebaren ================= */
+const STOP = new Set('de het een der des den \'t \'n en of maar dus want om te aan op in bij van voor met naar tot uit over door dan als dat die dit deze er'.split(' '));
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9#' -]/g, '').trim();
+
+function words(text) {
+  return text.toLowerCase().replace(/[.,!?;:"“”()]/g, ' ').split(/\s+/).map(norm).filter(Boolean);
+}
+/* Probeer simpele grondvormen voor Nederlandse woorden */
+function variants(w) {
+  const v = [w];
+  const add = x => { if (x && x.length > 1 && !v.includes(x)) v.push(x); };
+  if (w.endsWith('tjes')) add(w.slice(0, -4));
+  if (w.endsWith('jes')) add(w.slice(0, -3));
+  if (w.endsWith('tje')) add(w.slice(0, -3));
+  if (w.endsWith('je')) add(w.slice(0, -2));
+  if (w.endsWith('en')) { const b = w.slice(0, -2); add(b); if (/(.)\1$/.test(b)) add(b.slice(0, -1)); add(b.replace(/([^aeiou])([aeiou])([^aeiou])$/, '$1$2$2$3')); add(b.replace(/v$/, 'f').replace(/z$/, 's')); }
+  if (w.endsWith('s')) add(w.slice(0, -1));
+  if (w.endsWith('t')) add(w.slice(0, -1));
+  if (w.endsWith('e')) add(w.slice(0, -1));
+  return v;
+}
+function lookup(w) { for (const v of variants(w)) if (lib.has(v)) return lib.get(v); return null; }
+
+/* ---- NGT Signbank: sbLookup() staat in signbank.js ---- */
+const prefs = JSON.parse(localStorage.getItem('nmg-prefs') || '{}');
+function chosen(res) { return res.options.find(o => o.id === prefs[res.word]) || res.options[0]; }
+const preloaded = new Map();
+function preload(url) {
+  if (preloaded.has(url) || preloaded.size > 60) return;
+  const v = document.createElement('video'); v.preload = 'auto'; v.muted = true; v.src = url; preloaded.set(url, v);
+}
+
+/* ================= Afspelen ================= */
+const $ = s => document.querySelector(s);
+const stage = $('#stage');
+let queue = [], playToken = 0, lastText = '';
+const missingSet = new Set();
+
+function speed() { return parseFloat($('#speed').value); }
+const sleep = ms => new Promise(r => setTimeout(r, ms / speed()));
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const overlay = $('#overlay'), layers = [$('#vA'), $('#vB')];
+let front = 0;                      // index van de laag die nu zichtbaar is
+const FADE = 0.22;                  // overvloeiduur in seconden
+
+function setCap(caption, tag) {
+  $('#cap').hidden = !caption; $('#cap').textContent = caption || '';
+  $('#tag').hidden = !tag; $('#tag').innerHTML = tag || '';
+}
+/* Tekst/letter/afbeelding over de video heen */
+function show(html, caption, tag) { overlay.innerHTML = html; overlay.classList.remove('off'); setCap(caption, tag); }
+function hideOverlay() { overlay.classList.add('off'); }
+
+const once = (el, ev, ms = 8000) => new Promise((res, rej) => {
+  const t = setTimeout(() => { el.removeEventListener(ev, h); rej(new Error('timeout ' + ev)); }, ms);
+  const h = () => { clearTimeout(t); res(); };
+  el.addEventListener(ev, h, { once: true });
+});
+const waitVisible = () => document.hidden ? new Promise(r => document.addEventListener('visibilitychange', function f() {
+  if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } })) : Promise.resolve();
+
+/* ---- Rustpositie wegknippen ----
+   Elke Signbank-clip begint en eindigt met de handen omlaag. We vergelijken elk beeldje met het eerste en
+   het laatste beeldje: waar het verschil groot wordt, is het gebaar bezig. Alleen dat stuk wordt afgespeeld. */
+const trims = JSON.parse(localStorage.getItem('nmg-trim') || '{}');
+const trimJobs = new Map();
+function analyse(url, known) {
+  if (known) trims[url] = known;
+  if (trims[url]) return Promise.resolve(trims[url]);
+  if (trimJobs.has(url)) return trimJobs.get(url);
+  const job = (async () => {
+    const v = document.createElement('video');
+    v.crossOrigin = 'anonymous'; v.muted = true; v.preload = 'auto'; v.src = url;
+    await once(v, 'loadeddata');
+    const d = v.duration;
+    if (!isFinite(d) || d < 0.8) return null;
+    const W = 48, H = 27, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const step = Math.max(0.08, d / 40), frames = [], times = [];
+    for (let t = 0; t <= d - 0.02; t += step) {
+      v.currentTime = t; await once(v, 'seeked', 3000);
+      g.drawImage(v, 0, 0, W, H);
+      const p = g.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++) a[i] = (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3;
+      frames.push(a); times.push(t);
+    }
+    v.removeAttribute('src'); v.load();
+    const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
+    const ds = frames.map(f => diff(f, frames[0])), de = frames.map(f => diff(f, frames[frames.length - 1]));
+    const pS = Math.max(...ds), pE = Math.max(...de);
+    if (pS < 1.5 || pE < 1.5) return null;       // geen beweging gemeten (of beeld niet leesbaar): hele clip gebruiken
+    // K: hoeveel van de piekbeweging bereikt moet zijn. 0.5 ≈ handen halverwege omhoog → het opheffen
+    // en laten zakken van de handen valt weg; de overvloei vult de overgang naar het volgende gebaar.
+    const K = 0.5;
+    const si = ds.findIndex(x => x > pS * K);
+    let ei = de.length - 1; while (ei > 0 && de[ei] <= pE * K) ei--;
+    const s = Math.max(0, times[si] - step / 2), e = Math.min(d, times[ei] + step / 2);
+    if (e - s < 0.4) return null;
+    const r = { s: +s.toFixed(2), e: +e.toFixed(2), d: +d.toFixed(2) };
+    if (!url.startsWith('blob:')) { trims[url] = r; localStorage.setItem('nmg-trim', JSON.stringify(trims)); }
+    else trims[url] = r;
+    return r;
+  })().catch(() => null);
+  trimJobs.set(url, job);
+  job.then(r => { if (!r) trimJobs.delete(url); });
+  return job;
+}
+/* Wacht kort op de analyse; is die niet op tijd klaar, dan de hele clip */
+const trimFor = (url, known) => Promise.race([analyse(url, known), new Promise(r => setTimeout(() => r(null), 1500))]);
+
+/* Laad een clip in een (onzichtbare) laag en zet hem klaar op het beginpunt */
+async function prepare(layer, src, start) {
+  if (layer.dataset.src !== src) {
+    layer.dataset.src = src; layer.src = src;
+    await once(layer, 'loadeddata');
+  }
+  layer.pause();
+  if (Math.abs(layer.currentTime - start) > 0.04) { layer.currentTime = start; await once(layer, 'seeked', 4000).catch(() => {}); }
+}
+let prepared = null;                // { src, start, promise } voor de achterste laag
+function prepareBack(src, start) {
+  const L = layers[front ^ 1];
+  prepared = { src, start, promise: prepare(L, src, start).catch(() => {}) };
+}
+
+/* Speel een clip af op de achterste laag en laat hem overvloeien met de huidige.
+   Resolvet zodra het volgende gebaar mag beginnen (net vóór het einde, voor de overvloei). */
+async function playClip(src, trim, caption, tag, token, ctx = {}) {
+  const { isFirst, isLast } = ctx;
+  const L = layers[front ^ 1], O = layers[front];
+  const start = trim && !isFirst ? trim.s : (trim ? Math.max(0, trim.s - 0.35) : 0);
+  const end = trim && !isLast ? trim.e : Infinity;
+  if (!(prepared && prepared.src === src && prepared.start === start)) prepareBack(src, start);
+  await prepared.promise; prepared = null;
+  if (token !== playToken) return;
+  L.playbackRate = speed();
+  for (;;) { try { await L.play(); break; } catch { if (document.hidden) await waitVisible(); else return; } if (token !== playToken) return; }
+  hideOverlay();
+  L.style.opacity = 1; O.style.opacity = 0; front ^= 1;
+  setCap(caption, tag);
+  setTimeout(() => {
+    if (layers[front] !== O) O.pause();
+    // de vrijgekomen laag: zet alvast het volgende gebaar klaar, zodat de overgang naadloos is
+    const next = ctx.next?.(), nc = next && clipOf(next);
+    if (nc && token === playToken) { const nt = trims[nc.src] || nc.known; prepareBack(nc.src, nt ? nt.s : 0); }
+  }, FADE * 1000 + 60);
+  const stopAt = end - FADE * speed();
+  await new Promise(res => {
+    const iv = setInterval(() => {
+      if (token !== playToken || L.ended || L.currentTime >= stopAt) { clearInterval(iv); res(); }
+    }, 25);
+    setTimeout(() => { clearInterval(iv); res(); }, 15000);   // veiligheidsgrens
+  });
+}
+
+/* Haal bron + knippunten op voor een stap (of null als het geen video is) */
+function clipOf(s) {
+  if (s.type !== 'sign') return null;
+  if (s.res) { const o = chosen(s.res); return { src: o.video, known: o.trim, tag: 'NGT Signbank · ' + esc(o.gloss) }; }
+  if (s.item.kind === 'video') return { src: srcOf(s.item), tag: 'eigen gebaar' };
+  return null;
+}
+
+async function playStep(s, token, ctx) {
+    document.querySelectorAll('#tokens .tok').forEach(c => c.classList.remove('now')); s.chip?.classList.add('now');
+    const clip = clipOf(s);
+    if (clip) {
+      const trim = await trimFor(clip.src, clip.known);
+      await playClip(clip.src, trim, s.text, clip.tag, token, ctx);
+    } else if (s.type === 'sign') {
+      show(`<img src="${esc(srcOf(s.item))}" alt="">`, s.text, 'eigen gebaar'); await sleep(1400);
+    } else if (s.type === 'spell') {
+      for (const ch of s.text.replace(/[^a-z0-9]/g, '')) {
+        if (token !== playToken) return;
+        const letter = lib.get('#' + ch);
+        if (letter) {
+          if (letter.kind === 'image') { show(`<img src="${esc(srcOf(letter))}" alt="">`, s.text, 'vingerspellen: ' + ch.toUpperCase()); await sleep(700); }
+          else await playClip(srcOf(letter), null, s.text, 'vingerspellen: ' + ch.toUpperCase(), token, { isFirst: true, isLast: true });
+        } else { show(`<div class="letter">${esc(ch.toUpperCase())}</div>`, s.text, 'vingerspellen'); await sleep(550); }
+      }
+      show(`<div></div>`, s.text); await sleep(150);
+    }
+}
+
+let lastSteps = [];
+function addChip(s) {
+  const c = document.createElement('span');
+  c.className = 'tok ' + (s.type === 'sign' ? 'found' : s.type === 'spell' ? 'spell' : 'skip');
+  c.textContent = s.text;
+  c.title = s.res ? 'Gebaar uit NGT Signbank — klik om een ander gebaar te kiezen' : s.type === 'sign' ? 'Eigen gebaar' : s.type === 'spell' ? 'Geen gebaar gevonden — wordt gespeld' : 'Overgeslagen';
+  if (s.res) { c.classList.add('pick'); c.onclick = () => openChooser(s); }
+  $('#tokens').append(c);
+  return c;
+}
+
+/* Zin → gebaren. Alle opzoekingen starten tegelijk; afspelen begint zodra het eerste gebaar bekend is. */
+async function interpret(text) {
+  text = text.trim(); if (!text) return;
+  lastText = text; $('#replayBtn').disabled = false;
+  const token = ++playToken;
+  const ws = words(text);
+  const useSB = $('#optSB').checked, skip = $('#optSkip').checked, spell = $('#optSpell').checked;
+  const none = Promise.resolve({ found: false });
+  const q = w => useSB ? sbLookup(w) : none;
+  if (useSB) ws.forEach((w, i) => {
+    if (!(skip && STOP.has(w))) q(w);
+    if (i + 1 < ws.length) q(ws.slice(i, i + 2).join(' '));
+    if (i + 2 < ws.length) q(ws.slice(i, i + 3).join(' '));
+  });
+  $('#tokens').innerHTML = '';
+  if (layers.every(l => !l.dataset.src)) show(`<div class="placeholder">Gebaren zoeken…</div>`);
+  else setCap('', 'gebaren zoeken…');
+
+  const steps = []; let finished = false, wake = null;
+  const push = s => { steps.push(s); wake?.(); };
+  (async () => {
+    for (let i = 0; i < ws.length && token === playToken;) {
+      let s = null;
+      for (let n = Math.min(3, ws.length - i); n >= 2 && !s; n--) {          // zinsdelen eerst
+        const ph = ws.slice(i, i + n).join(' ');
+        if (lib.has(ph)) s = { text: ph, type: 'sign', item: lib.get(ph), n };
+        else if (useSB) { const r = await q(ph); if (r.found) s = { text: ph, type: 'sign', res: r, n }; }
+      }
+      if (!s) {
+        const w = ws[i], own = lookup(w);
+        if (own) s = { text: w, type: 'sign', item: own, n: 1 };
+        else if (skip && STOP.has(w)) s = { text: w, type: 'skip', n: 1 };
+        else {
+          const r = await q(w);
+          if (r.found) s = { text: w, type: 'sign', res: r, n: 1 };
+          else s = { text: w, type: spell ? 'spell' : 'skip', missing: true, offline: r.error, n: 1 };
+        }
+      }
+      if (token !== playToken) return;
+      i += s.n;
+      s.chip = addChip(s);
+      const c = clipOf(s); if (c) analyse(c.src, c.known);    // knippunten alvast bepalen
+      if (s.missing) { missingSet.add(s.text); renderMissing(); }
+      if (s.offline) $('#sbStatus').textContent = 'Signbank niet bereikbaar — is er internet?';
+      push(s);
+    }
+  })().finally(() => { finished = true; wake?.(); });
+
+  const nextPlayable = k => () => steps.slice(k + 1).find(x => x.type !== 'skip');
+  let first = true;
+  for (let k = 0; ; k++) {
+    while (k >= steps.length && !finished) await new Promise(r => (wake = r));
+    wake = null;
+    if (token !== playToken) return;
+    if (k >= steps.length) break;
+    if (steps[k].type === 'skip') continue;
+    const isLast = finished && !nextPlayable(k)();
+    await playStep(steps[k], token, { isFirst: first, isLast, next: nextPlayable(k) });
+    first = false;
+  }
+  lastSteps = steps;
+  document.querySelectorAll('#tokens .tok').forEach(c => c.classList.remove('now'));
+  if (token !== playToken) return;
+  // laatste gebaar mag uitlopen tot de handen weer in rust zijn
+  const L = layers[front], t0 = Date.now();
+  await new Promise(r => { const iv = setInterval(() => {
+    if (token !== playToken || L.paused || L.ended || Date.now() - t0 > 6000) { clearInterval(iv); r(); } }, 60); });
+  if (token === playToken) setCap('', '');
+}
+
+/* Spraak komt in zinnen binnen: zet ze in een wachtrij zodat een zin niet halverwege wordt afgebroken */
+let chain = Promise.resolve(), epoch = 0;
+function enqueue(text) { const my = epoch; chain = chain.then(() => my === epoch ? interpret(text) : null); }
+function interruptAndRun(text) { epoch++; chain = Promise.resolve(); interpret(text); }
+
+/* Ander gebaar kiezen */
+function openChooser(s) {
+  const res = s.res, cur = chosen(res);
+  $('#chooserTitle').textContent = `Gebaar voor “${s.text}”`;
+  $('#chooserList').innerHTML = res.options.map(o => `
+    <button class="opt-card ${o.id === cur.id ? 'sel' : ''}" data-id="${o.id}">
+      <video src="${esc(o.video)}" muted playsinline preload="metadata" loop></video>
+      <b>${esc(o.gloss)}</b><span>${esc(o.meanings.slice(0, 2).join(' · '))}</span>
+    </button>`).join('');
+  $('#chooser').classList.remove('hidden');
+  $('#chooserList').querySelectorAll('video').forEach(v => v.play().catch(() => {}));
+  $('#chooserList').onclick = e => {
+    const b = e.target.closest('.opt-card'); if (!b) return;
+    prefs[res.word] = +b.dataset.id; localStorage.setItem('nmg-prefs', JSON.stringify(prefs));
+    closeChooser();
+  };
+  $('#chooserSource').href = cur.page;
+}
+function closeChooser() { $('#chooser').classList.add('hidden'); $('#chooserList').innerHTML = ''; }
+$('#chooserClose').onclick = closeChooser;
+$('#chooser').onclick = e => { if (e.target.id === 'chooser') closeChooser(); };
+
+function renderMissing() {
+  const list = [...missingSet].filter(w => !lookup(w));
+  missingSet.clear(); list.forEach(w => missingSet.add(w));
+  $('#missingEmpty').classList.toggle('hidden', list.length > 0);
+  $('#missing').innerHTML = list.slice(-30).reverse().map(w =>
+    `<li><b>${esc(w)}</b> — <a href="#" data-add="${esc(w)}">opnemen</a> · <a href="https://signbank.cls.ru.nl/signs/search/?search=${encodeURIComponent(w)}" target="_blank" rel="noopener">zoek in Signbank</a></li>`).join('');
+}
+$('#missing').addEventListener('click', e => {
+  const w = e.target.dataset.add; if (!w) return;
+  e.preventDefault(); switchView('bibliotheek'); $('#newWord').value = w; $('#newWord').focus();
+});
+
+/* ================= Spraakherkenning ================= */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+if (!SR) { $('#noSpeech').classList.remove('hidden'); $('#micBtn').disabled = true; $('#micBtn').style.opacity = .4; }
+else {
+  rec = new SR();
+  rec.lang = 'nl-NL'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) {
+        $('#final').textContent = r[0].transcript; $('#interim').textContent = '';
+        if ($('#optAuto').checked) enqueue(r[0].transcript);
+      } else interim += r[0].transcript;
+    }
+    if (interim) $('#interim').textContent = interim;
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { alert('Geen toegang tot de microfoon. Sta microfoongebruik toe in de browser.'); setListening(false); }
+  };
+  rec.onend = () => { if (listening) { try { rec.start(); } catch {} } };
+}
+function setListening(on) {
+  listening = on; $('#micBtn').classList.toggle('listening', on);
+  if (on) { try { rec.start(); } catch {} } else rec.stop();
+}
+$('#micBtn').onclick = () => rec && setListening(!listening);
+$('#playText').onclick = () => { $('#final').textContent = $('#textIn').value; interruptAndRun($('#textIn').value); };
+$('#textIn').onkeydown = e => { if (e.key === 'Enter') $('#playText').click(); };
+$('#replayBtn').onclick = () => interruptAndRun(lastText);
+$('#stopBtn').onclick = () => { epoch++; chain = Promise.resolve(); playToken++; prepared = null; layers.forEach(l => l.pause()); setCap('', 'gestopt'); };
+$('#speed').oninput = () => $('#speedVal').textContent = speed() + '×';
+
+/* ================= Bibliotheek ================= */
+let camStream = null, recorder = null, chunks = [];
+$('#camBtn').onclick = async () => {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; $('#camVideo').srcObject = null; $('#camBtn').textContent = '📷 Camera aan'; $('#recBtn').disabled = true; return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    $('#camVideo').srcObject = camStream; $('#camBtn').textContent = '📷 Camera uit'; $('#recBtn').disabled = false;
+  } catch (err) { alert('Camera niet beschikbaar: ' + err.message); }
+};
+$('#recBtn').onclick = async () => {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+  const word = norm($('#newWord').value);
+  if (!word) { alert('Vul eerst het woord in waarvoor je een gebaar opneemt.'); $('#newWord').focus(); return; }
+  const cd = $('#countdown'); cd.classList.remove('hidden');
+  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise(r => setTimeout(r, 700)); }
+  cd.classList.add('hidden');
+  chunks = [];
+  const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+  recorder = new MediaRecorder(camStream, mime ? { mimeType: mime } : {});
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = async () => {
+    $('#recDot').classList.add('hidden'); $('#recBtn').textContent = '● Opnemen';
+    const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+    await saveSign(word, 'video', blob);
+  };
+  recorder.start(); $('#recDot').classList.remove('hidden'); $('#recBtn').textContent = '■ Stop opname';
+  setTimeout(() => recorder.state === 'recording' && recorder.stop(), 8000); // max 8 sec
+};
+$('#fileIn').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const word = norm($('#newWord').value) || norm(f.name.replace(/\.[^.]+$/, ''));
+  await saveSign(word, f.type.startsWith('image') ? 'image' : 'video', f);
+};
+$('#urlBtn').onclick = async () => {
+  const url = $('#urlIn').value.trim(), word = norm($('#newWord').value);
+  if (!word || !/^https?:\/\//.test(url)) { alert('Vul een woord en een geldige link in.'); return; }
+  await saveSign(word, /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) ? 'image' : 'video', null, url);
+  $('#urlIn').value = '';
+};
+async function saveSign(word, kind, blob, url) {
+  if (lib.has(word) && !confirm(`Er bestaat al een gebaar voor “${word}”. Vervangen?`)) return;
+  await dbPut({ word, kind, blob: blob || null, url: url || null, added: Date.now() });
+  $('#newWord').value = '';
+  await reloadLib(); renderMissing();
+}
+function renderLib() {
+  const q = norm($('#libSearch').value || '');
+  const items = [...lib.values()].filter(i => !q || i.word.includes(q)).sort((a, b) => a.word.localeCompare(b.word));
+  $('#libCount').textContent = `${lib.size} gebaren in de bibliotheek` + (q ? ` · ${items.length} gevonden` : '');
+  $('#libList').innerHTML = items.length ? items.map(i => `
+    <div class="lib-item">
+      <div class="thumb">${i.kind === 'image' ? `<img src="${esc(srcOf(i))}" alt="">` : `<video src="${esc(srcOf(i))}" muted playsinline preload="metadata" data-hover></video>`}</div>
+      <div class="meta"><b title="${esc(i.word)}">${esc(i.word)}</b>
+        <span><button class="btn" data-try="${esc(i.word)}" title="Afspelen">▶</button> <button class="btn danger" data-del="${esc(i.word)}" title="Verwijderen">✕</button></span></div>
+    </div>`).join('') : `<p class="muted">Nog geen gebaren. Neem je eerste gebaar op met de camera hierboven.</p>`;
+}
+$('#libSearch').oninput = renderLib;
+$('#libList').addEventListener('click', async e => {
+  const d = e.target.dataset;
+  if (d.del && confirm(`Gebaar “${d.del}” verwijderen?`)) { await dbDel(d.del); await reloadLib(); }
+  if (d.try) { const v = e.target.closest('.lib-item').querySelector('video'); if (v) { v.currentTime = 0; v.play(); } }
+});
+$('#libList').addEventListener('mouseover', e => { if (e.target.matches('video[data-hover]')) e.target.play().catch(() => {}); });
+$('#libList').addEventListener('mouseout', e => { if (e.target.matches('video[data-hover]')) { e.target.pause(); e.target.currentTime = 0; } });
+
+/* Export / import */
+const blobToB64 = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+$('#exportBtn').onclick = async () => {
+  const data = [];
+  for (const i of lib.values()) data.push({ word: i.word, kind: i.kind, url: i.url, data: i.blob ? await blobToB64(i.blob) : null });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'nmg-tolk', version: 1, signs: data })], { type: 'application/json' }));
+  a.download = `nmg-bibliotheek-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+};
+$('#importIn').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const json = JSON.parse(await f.text());
+    let n = 0;
+    for (const s of json.signs || []) {
+      const blob = s.data ? await (await fetch(s.data)).blob() : null;
+      await dbPut({ word: norm(s.word), kind: s.kind, blob, url: s.url || null, added: Date.now() }); n++;
+    }
+    await reloadLib(); renderMissing(); alert(`${n} gebaren geïmporteerd.`);
+  } catch (err) { alert('Importeren mislukt: ' + err.message); }
+};
+
+/* ================= Navigatie ================= */
+function switchView(v) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  ['tolk', 'bibliotheek', 'info'].forEach(x => $('#view-' + x).classList.toggle('hidden', x !== v));
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => switchView(b.dataset.view));
+
+openDB().then(reloadLib);
+
+/* ================= Installeerbare app ================= */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
+window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; installEvt = null; });
+$('#installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; };
+</script>
+</body>
+</html>
