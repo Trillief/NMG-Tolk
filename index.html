@@ -146,7 +146,7 @@
             <span id="speedVal">1.5×</span>
           </div>
         </div>
-        <p class="muted" style="margin:14px 0 0; font-size:12px">Gebarenvideo’s: <a href="https://signbank.cls.ru.nl/datasets/NGT" target="_blank" rel="noopener">NGT Signbank</a>, Radboud Universiteit &amp; Universiteit van Amsterdam — licentie CC BY 4.0.</p>
+        <p class="muted" style="margin:14px 0 0; font-size:12px">Gebarenvideo’s: <a href="https://signbank.cls.ru.nl/datasets/NGT" target="_blank" rel="noopener">NGT Signbank</a>, Radboud Universiteit &amp; Universiteit van Amsterdam — licentie CC BY 4.0. · App-versie <span id="appVersion"></span></p>
       </div>
 
       <div class="card">
@@ -246,6 +246,8 @@
 </main>
 
 <script>
+const APP_VERSION = '3';   // ophogen bij elke nieuwe versie (en ook VERSION in sw.js)
+
 /* ================= Opslag (IndexedDB) ================= */
 const DB_NAME = 'nmg-tolk', STORE = 'signs';
 let db;
@@ -348,22 +350,30 @@ function analyse(url, known) {
   if (trims[url]) return Promise.resolve(trims[url]);
   if (trimJobs.has(url)) return trimJobs.get(url);
   const job = (async () => {
+    // Telefoons laden video's die niet op de pagina staan vaak niet: zet hem onzichtbaar op de pagina
     const v = document.createElement('video');
-    v.crossOrigin = 'anonymous'; v.muted = true; v.preload = 'auto'; v.src = url;
-    await once(v, 'loadeddata');
-    const d = v.duration;
-    if (!isFinite(d) || d < 0.8) return null;
-    const W = 48, H = 27, c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    const step = Math.max(0.1, d / 28), frames = [], times = [];
-    for (let t = 0; t <= d - 0.02; t += step) {
-      v.currentTime = t; await once(v, 'seeked', 3000);
-      g.drawImage(v, 0, 0, W, H);
-      const p = g.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
-      for (let i = 0; i < W * H; i++) a[i] = (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3;
-      frames.push(a); times.push(t);
-    }
-    v.removeAttribute('src'); v.load();
+    v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
+    v.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.append(v);
+    const frames = [], times = [];
+    let d, step;
+    try {
+      v.src = url;
+      await once(v, 'loadedmetadata');
+      d = v.duration;
+      if (!isFinite(d) || d < 0.8) return null;
+      const W = 48, H = 27, c = document.createElement('canvas'); c.width = W; c.height = H;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      step = Math.max(0.1, d / 28);
+      for (let t = 0; t <= d - 0.02; t += step) {
+        v.currentTime = t + 0.001; await once(v, 'seeked', 3000);
+        g.drawImage(v, 0, 0, W, H);
+        const p = g.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
+        for (let i = 0; i < W * H; i++) a[i] = (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3;
+        frames.push(a); times.push(t);
+      }
+    } finally { v.removeAttribute('src'); v.load(); v.remove(); }
     const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
     const ds = frames.map(f => diff(f, frames[0])), de = frames.map(f => diff(f, frames[frames.length - 1]));
     const pS = Math.max(...ds), pE = Math.max(...de);
@@ -384,7 +394,7 @@ function analyse(url, known) {
   job.then(r => { if (!r) trimJobs.delete(url); });
   return job;
 }
-/* Wacht kort op de analyse; is die niet op tijd klaar, dan de hele clip */
+/* Wacht kort op de analyse; is die niet op tijd klaar, dan wordt een schatting gebruikt (zie playClip) */
 const trimFor = (url, known, wait = 1500) => Promise.race([analyse(url, known), new Promise(r => setTimeout(() => r(null), wait))]);
 
 /* Laad een clip in een (onzichtbare) laag en zet hem klaar op het beginpunt */
@@ -396,7 +406,8 @@ async function prepare(layer, src, start) {
   layer.pause();
   if (Math.abs(layer.currentTime - start) > 0.04) { layer.currentTime = start; await once(layer, 'seeked', 4000).catch(() => {}); }
 }
-let prepared = null;                // { src, start, promise } voor de achterste laag
+let lastClipTrim = null;
+let prepared = null;               // { src, start, promise } voor de achterste laag
 function prepareBack(src, start) {
   const L = layers[front ^ 1];
   prepared = { src, start, promise: prepare(L, src, start).catch(() => {}) };
@@ -407,6 +418,15 @@ function prepareBack(src, start) {
 async function playClip(src, trim, caption, tag, token, ctx = {}) {
   const { isFirst, isLast } = ctx;
   const L = layers[front ^ 1], O = layers[front];
+  if (!trim) {
+    // Geen meting beschikbaar (bijv. telefoon die geen beelden laat meten): schatting op basis van de lengte.
+    // Signbank-clips: de handen gaan ongeveer in het eerste 15% omhoog en in het laatste 15% omlaag.
+    if (!(prepared && prepared.src === src)) prepareBack(src, 0);
+    await prepared.promise;
+    const d = L.duration;
+    if (isFinite(d) && d > 1.2) trim = { s: +(d * 0.15).toFixed(2), e: +(d * 0.85).toFixed(2), d: +d.toFixed(2), guess: true };
+  }
+  lastClipTrim = trim;
   const start = trim && !isFirst ? trim.s : (trim ? Math.max(0, trim.s - 0.2) : 0);
   const end = !trim ? Infinity : isLast ? Math.min(trim.d, trim.e + 0.6) : trim.e;   // laatste gebaar: kort uitlopen
   if (!(prepared && prepared.src === src && prepared.start === start)) prepareBack(src, start);
@@ -536,7 +556,7 @@ async function interpret(text) {
   document.querySelectorAll('#tokens .tok').forEach(c => c.classList.remove('now'));
   if (token !== playToken) return;
   // laatste gebaar mag uitlopen tot de handen weer in rust zijn
-  const L = layers[front], t0 = Date.now(), tr = trims[L.dataset.src];
+  const L = layers[front], t0 = Date.now(), tr = lastClipTrim;
   const finalEnd = tr ? Math.min(tr.d, tr.e + 0.6) : Infinity;
   await new Promise(r => { const iv = setInterval(() => {
     if (L.currentTime >= finalEnd) L.pause();
@@ -716,7 +736,18 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => switchVie
 openDB().then(reloadLib);
 
 /* ================= Installeerbare app ================= */
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then(reg => { reg.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); })
+    .catch(() => {});
+  // Nieuwe versie geïnstalleerd → één keer herladen, zodat je meteen de nieuwe versie ziet
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloading) { reloading = true; location.reload(); }
+  });
+}
+$('#appVersion').textContent = APP_VERSION;
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; installEvt = null; });

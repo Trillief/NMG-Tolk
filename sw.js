@@ -1,6 +1,6 @@
 // NMG Tolk – service worker: zorgt dat de app installeerbaar is en ook zonder netwerk opent.
 // Gebaren zelf komen altijd live van Signbank (daarvoor is internet nodig).
-const VERSION = 'nmg-tolk-v2';
+const VERSION = 'nmg-tolk-v3';
 const SHELL = ['./', 'index.html', 'signbank.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
@@ -17,8 +17,10 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // cache: 'no-cache' = altijd bij de server navragen of er een nieuwere versie is
+  // (GitHub Pages laat browsers anders tot 10 minuten een oude versie bewaren)
   e.respondWith(
-    fetch(e.request).then(r => {
+    fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => {
       if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
       return r;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
