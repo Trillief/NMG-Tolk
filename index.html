@@ -142,8 +142,8 @@
           <button class="btn" id="replayBtn" disabled>↻ Herhaal</button>
           <button class="btn" id="stopBtn">■ Stop</button>
           <div class="speed">Snelheid
-            <input type="range" id="speed" min="0.5" max="2" step="0.25" value="1.25">
-            <span id="speedVal">1.25×</span>
+            <input type="range" id="speed" min="0.75" max="2.5" step="0.25" value="1.5">
+            <span id="speedVal">1.5×</span>
           </div>
         </div>
         <p class="muted" style="margin:14px 0 0; font-size:12px">Gebarenvideo’s: <a href="https://signbank.cls.ru.nl/datasets/NGT" target="_blank" rel="noopener">NGT Signbank</a>, Radboud Universiteit &amp; Universiteit van Amsterdam — licentie CC BY 4.0.</p>
@@ -320,7 +320,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms / speed()));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const overlay = $('#overlay'), layers = [$('#vA'), $('#vB')];
 let front = 0;                      // index van de laag die nu zichtbaar is
-const FADE = 0.22;                  // overvloeiduur in seconden
+const FADE = 0.18;                  // overvloeiduur in seconden
 
 function setCap(caption, tag) {
   $('#cap').hidden = !caption; $('#cap').textContent = caption || '';
@@ -341,7 +341,7 @@ const waitVisible = () => document.hidden ? new Promise(r => document.addEventLi
 /* ---- Rustpositie wegknippen ----
    Elke Signbank-clip begint en eindigt met de handen omlaag. We vergelijken elk beeldje met het eerste en
    het laatste beeldje: waar het verschil groot wordt, is het gebaar bezig. Alleen dat stuk wordt afgespeeld. */
-const trims = JSON.parse(localStorage.getItem('nmg-trim') || '{}');
+const trims = JSON.parse(localStorage.getItem('nmg-trim-v2') || '{}');
 const trimJobs = new Map();
 function analyse(url, known) {
   if (known) trims[url] = known;
@@ -355,7 +355,7 @@ function analyse(url, known) {
     if (!isFinite(d) || d < 0.8) return null;
     const W = 48, H = 27, c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d', { willReadFrequently: true });
-    const step = Math.max(0.08, d / 40), frames = [], times = [];
+    const step = Math.max(0.1, d / 28), frames = [], times = [];
     for (let t = 0; t <= d - 0.02; t += step) {
       v.currentTime = t; await once(v, 'seeked', 3000);
       g.drawImage(v, 0, 0, W, H);
@@ -368,15 +368,15 @@ function analyse(url, known) {
     const ds = frames.map(f => diff(f, frames[0])), de = frames.map(f => diff(f, frames[frames.length - 1]));
     const pS = Math.max(...ds), pE = Math.max(...de);
     if (pS < 1.5 || pE < 1.5) return null;       // geen beweging gemeten (of beeld niet leesbaar): hele clip gebruiken
-    // K: hoeveel van de piekbeweging bereikt moet zijn. 0.5 ≈ handen halverwege omhoog → het opheffen
-    // en laten zakken van de handen valt weg; de overvloei vult de overgang naar het volgende gebaar.
-    const K = 0.5;
+    // K: hoeveel van de piekbeweging bereikt moet zijn. 0.65 ≈ handen bijna op de plek van het gebaar →
+    // het opheffen en laten zakken van de handen valt weg; de overvloei vult de overgang naar het volgende gebaar.
+    const K = 0.65;
     const si = ds.findIndex(x => x > pS * K);
     let ei = de.length - 1; while (ei > 0 && de[ei] <= pE * K) ei--;
     const s = Math.max(0, times[si] - step / 2), e = Math.min(d, times[ei] + step / 2);
     if (e - s < 0.4) return null;
     const r = { s: +s.toFixed(2), e: +e.toFixed(2), d: +d.toFixed(2) };
-    if (!url.startsWith('blob:')) { trims[url] = r; localStorage.setItem('nmg-trim', JSON.stringify(trims)); }
+    if (!url.startsWith('blob:')) { trims[url] = r; localStorage.setItem('nmg-trim-v2', JSON.stringify(trims)); }
     else trims[url] = r;
     return r;
   })().catch(() => null);
@@ -385,7 +385,7 @@ function analyse(url, known) {
   return job;
 }
 /* Wacht kort op de analyse; is die niet op tijd klaar, dan de hele clip */
-const trimFor = (url, known) => Promise.race([analyse(url, known), new Promise(r => setTimeout(() => r(null), 1500))]);
+const trimFor = (url, known, wait = 1500) => Promise.race([analyse(url, known), new Promise(r => setTimeout(() => r(null), wait))]);
 
 /* Laad een clip in een (onzichtbare) laag en zet hem klaar op het beginpunt */
 async function prepare(layer, src, start) {
@@ -407,8 +407,8 @@ function prepareBack(src, start) {
 async function playClip(src, trim, caption, tag, token, ctx = {}) {
   const { isFirst, isLast } = ctx;
   const L = layers[front ^ 1], O = layers[front];
-  const start = trim && !isFirst ? trim.s : (trim ? Math.max(0, trim.s - 0.35) : 0);
-  const end = trim && !isLast ? trim.e : Infinity;
+  const start = trim && !isFirst ? trim.s : (trim ? Math.max(0, trim.s - 0.2) : 0);
+  const end = !trim ? Infinity : isLast ? Math.min(trim.d, trim.e + 0.6) : trim.e;   // laatste gebaar: kort uitlopen
   if (!(prepared && prepared.src === src && prepared.start === start)) prepareBack(src, start);
   await prepared.promise; prepared = null;
   if (token !== playToken) return;
@@ -444,7 +444,7 @@ async function playStep(s, token, ctx) {
     document.querySelectorAll('#tokens .tok').forEach(c => c.classList.remove('now')); s.chip?.classList.add('now');
     const clip = clipOf(s);
     if (clip) {
-      const trim = await trimFor(clip.src, clip.known);
+      const trim = await trimFor(clip.src, clip.known, ctx.isFirst ? 3000 : 1500);
       await playClip(clip.src, trim, s.text, clip.tag, token, ctx);
     } else if (s.type === 'sign') {
       show(`<img src="${esc(srcOf(s.item))}" alt="">`, s.text, 'eigen gebaar'); await sleep(1400);
@@ -536,9 +536,11 @@ async function interpret(text) {
   document.querySelectorAll('#tokens .tok').forEach(c => c.classList.remove('now'));
   if (token !== playToken) return;
   // laatste gebaar mag uitlopen tot de handen weer in rust zijn
-  const L = layers[front], t0 = Date.now();
+  const L = layers[front], t0 = Date.now(), tr = trims[L.dataset.src];
+  const finalEnd = tr ? Math.min(tr.d, tr.e + 0.6) : Infinity;
   await new Promise(r => { const iv = setInterval(() => {
-    if (token !== playToken || L.paused || L.ended || Date.now() - t0 > 6000) { clearInterval(iv); r(); } }, 60); });
+    if (L.currentTime >= finalEnd) L.pause();
+    if (token !== playToken || L.paused || L.ended || Date.now() - t0 > 6000) { clearInterval(iv); r(); } }, 40); });
   if (token === playToken) setCap('', '');
 }
 
@@ -613,7 +615,9 @@ $('#playText').onclick = () => { $('#final').textContent = $('#textIn').value; i
 $('#textIn').onkeydown = e => { if (e.key === 'Enter') $('#playText').click(); };
 $('#replayBtn').onclick = () => interruptAndRun(lastText);
 $('#stopBtn').onclick = () => { epoch++; chain = Promise.resolve(); playToken++; prepared = null; layers.forEach(l => l.pause()); setCap('', 'gestopt'); };
-$('#speed').oninput = () => $('#speedVal').textContent = speed() + '×';
+$('#speed').value = localStorage.getItem('nmg-speed') || 1.5;
+$('#speedVal').textContent = speed() + '×';
+$('#speed').oninput = () => { $('#speedVal').textContent = speed() + '×'; localStorage.setItem('nmg-speed', speed()); };
 
 /* ================= Bibliotheek ================= */
 let camStream = null, recorder = null, chunks = [];

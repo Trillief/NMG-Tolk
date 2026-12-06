@@ -1,6 +1,6 @@
 // NMG Tolk – service worker: zorgt dat de app installeerbaar is en ook zonder netwerk opent.
 // Gebaren zelf komen altijd live van Signbank (daarvoor is internet nodig).
-const VERSION = 'nmg-tolk-v1';
+const VERSION = 'nmg-tolk-v2';
 const SHELL = ['./', 'index.html', 'signbank.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 
